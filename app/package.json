@@ -11,9 +11,11 @@
     "build": "node scripts/copy-vendor.js",
     "postinstall": "node scripts/copy-vendor.js",
     "start": "node server.js",
+    "test": "node --test test/admin-routes.test.js test/submission-data.test.js test/submissions.test.js test/logging.test.js test/sessions.test.js test/admin-access.test.js test/session-keepalive.test.js test/bad-requests.test.js test/address-search.test.js test/form-scripts.test.js test/form-external-access.test.js test/security-headers.test.js",
     "lint": "eslint . --ext .js"
   },
   "dependencies": {
+    "@formio/js": "5.7.2",
     "bcrypt": "^6.0.0",
     "bootstrap": "^5.3.8",
     "cookie-parser": "^1.4.7",
@@ -21,10 +23,11 @@
     "dotenv": "^17.2.3",
     "express": "^5.1.0",
     "express-rate-limit": "^8.1.0",
-    "formiojs": "^4.21.7",
+    "flatpickr-formio": "4.6.13-formio.3",
     "helmet": "^8.1.0",
     "morgan": "^1.10.1",
-    "pg": "^8.16.3"
+    "pg": "^8.16.3",
+    "rotating-file-stream": "^3.2.10"
   },
   "devDependencies": {
     "eslint": "^8.0.0",

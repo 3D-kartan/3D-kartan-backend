@@ -55,13 +55,21 @@ async function onIdleTimeout() {
   window.addEventListener(eventName, resetIdleTimer, { passive: true });
 });
 
-window.addEventListener("beforeunload", (e) => {
-  try {
-    const data = JSON.stringify({ reason: "tab_closed" });
-    navigator.sendBeacon(`${AUTH_BASE}/logout`, data);
-  } catch (_) {
-    // ignore
-  }
+// Keeps the session alive while somebody works on the page. The session is not
+// ended when the page is closed or reloaded: it ends by logout, by the idle
+// limit, or by the maximum age (see session-keepalive.js).
+startSessionKeepAlive({
+  url: `${AUTH_BASE}/me`,
+  onEnded: () => {
+    window.location.href = `${LOGIN_PAGE}?next=${encodeURIComponent(THIS_PAGE)}`;
+  },
+  onEndingSoon: (endsAt) =>
+    toast(
+      "Sessionen tar slut snart",
+      `Du loggas ut kl ${endsAt.toLocaleTimeString("sv-SE", { hour: "2-digit", minute: "2-digit" })}.`,
+      "error",
+      20000
+    )
 });
 
 // Shows or hides the loading overlay and disables interactive buttons.
@@ -83,7 +91,17 @@ function setStatus(obj) {
 function toast(title, msg, type="success", timeout=3500) {
   const el = document.createElement("div");
   el.className = `toast ${type}`;
-  el.innerHTML = `<div class="title">${title}</div><div class="msg">${msg}</div>`;
+
+  // Text only: the message can contain text from a server response.
+  const titleEl = document.createElement("div");
+  titleEl.className = "title";
+  titleEl.textContent = title;
+
+  const msgEl = document.createElement("div");
+  msgEl.className = "msg";
+  msgEl.textContent = msg;
+
+  el.append(titleEl, msgEl);
   toastHost.appendChild(el);
   setTimeout(() => el.remove(), timeout);
 }
@@ -215,6 +233,33 @@ function extractLatLon(submission) {
   return null;
 }
 
+// Text searched for by the filter, one per submission. Made once, when the row
+// is first needed, and not again on every keystroke.
+const searchTexts = new WeakMap();
+
+function searchTextOf(submission) {
+  let text = searchTexts.get(submission);
+
+  if (text === undefined) {
+    text = JSON.stringify(submission.data ?? submission).toLowerCase();
+    searchTexts.set(submission, text);
+  }
+
+  return text;
+}
+
+// A very large value is shown cut off, so that one big submission can not make
+// the page unusable. The full data is in the JSON export.
+const MAX_PREVIEW_CHARS = 20000;
+
+function previewJson(data) {
+  const full = JSON.stringify(data, null, 2) ?? "";
+
+  return full.length > MAX_PREVIEW_CHARS
+    ? `${full.slice(0, MAX_PREVIEW_CHARS)}\n… (förkortad, ${full.length} tecken. Exportera JSON för allt.)`
+    : full;
+}
+
 // Renders the submissions table, applying the current search filter.
 // The filter is a plain substring match against the full JSON of each submission.
 function renderTable(items) {
@@ -222,10 +267,7 @@ function renderTable(items) {
 
   const q = (searchEl.value || "").trim().toLowerCase();
 
-  const filtered = !q ? items : items.filter(s => {
-    const hay = JSON.stringify(s.data ?? s, null, 0).toLowerCase();
-    return hay.includes(q);
-  });
+  const filtered = !q ? items : items.filter((s) => searchTextOf(s).includes(q));
 
   metaEl.textContent = `${filtered.length} / ${items.length} submissions`;
 
@@ -257,7 +299,7 @@ function renderTable(items) {
             : `<span class="subtle">(saknas)</span>`
         }
       </td>
-      <td><pre class="mono mb-0" style="white-space: pre-wrap;">${escapeHtml(JSON.stringify(data, null, 2))}</pre></td>
+      <td><pre class="mono mb-0 pre-wrap">${escapeHtml(previewJson(data))}</pre></td>
     `;
     rowsEl.appendChild(tr);
   }
@@ -339,8 +381,13 @@ formsListEl.onchange = async () => {
   await refreshSubmissions(id);
 };
 
-// Search box – re-render the table with the updated filter on every keystroke.
-searchEl.addEventListener("input", () => renderTable(lastSubmissions));
+// Search box – re-render the table with the updated filter, a moment after the
+// typing pauses.
+let searchTimer = 0;
+searchEl.addEventListener("input", () => {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => renderTable(lastSubmissions), 200);
+});
 
 // Logout button – destroys the server-side session and redirects to login.
 logoutBtn.onclick = async () => {

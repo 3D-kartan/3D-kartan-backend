@@ -4,9 +4,10 @@
 // Mounted at /api/public by server.js.
 import { Router } from "express";
 import storage from "../storage/index.js";
-import { NotFoundError } from "../app/errors.js";
+import { NotFoundError, ValidationError, AppError } from "../app/errors.js";
 import { validateFormIdParam } from "../validation/forms.validation.js";
 import { validateCreateSubmissionBody } from "../validation/submissions.validation.js";
+import { exceedsSizeLimit, inspectSubmission } from "../validation/submissionData.js";
 
 // Wraps an async route handler so that any rejected promise is forwarded to
 // Express's next(err) error handler instead of causing an unhandled rejection.
@@ -16,7 +17,20 @@ function asyncHandler(fn) {
   };
 }
 
-export default function createPublicFormsRouter() {
+/**
+ * @param {object} [options]
+ * @param {"off"|"log"|"enforce"} [options.submissionValidation="log"] - What to
+ *   do with a submission that does not fit its form: nothing, log it, or
+ *   reject it (see validation/submissionData.js).
+ * @param {number} [options.maxDataBytes=65536] - Largest accepted "data".
+ * @param {(entry: object) => void} [options.onFindings] - Called with the
+ *   findings of a submission (rule and field names only, no values).
+ */
+export default function createPublicFormsRouter({
+  submissionValidation = "log",
+  maxDataBytes = 64 * 1024,
+  onFindings = (entry) => console.warn("[submission-check]", JSON.stringify(entry))
+} = {}) {
   const router = Router({
     caseSensitive: true
   });
@@ -56,6 +70,37 @@ export default function createPublicFormsRouter() {
 
       if (!publicForm) {
         throw new NotFoundError("Form not found");
+      }
+
+      // Not part of the check below: this limit holds in every mode.
+      if (exceedsSizeLimit(publicForm, payload, { maxDataBytes })) {
+        throw new AppError("The submitted data is too large", {
+          statusCode: 413,
+          code: "PAYLOAD_TOO_LARGE",
+          expose: true
+        });
+      }
+
+      if (submissionValidation !== "off") {
+        const findings = inspectSubmission(publicForm, payload, { maxDataBytes });
+
+        if (findings.length > 0) {
+          // Field names and rule names only, never the submitted values:
+          // they can be personal data. The caller prints and stores it.
+          onFindings({
+            mode: submissionValidation,
+            formId,
+            formVersionId: payload.formVersionId,
+            findings
+          });
+
+          if (submissionValidation === "enforce") {
+            throw new ValidationError(
+              "The submitted data does not match the form",
+              { findings: findings.slice(0, 10) }
+            );
+          }
+        }
       }
 
       const created = await storage.createSubmission({

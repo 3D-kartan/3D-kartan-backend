@@ -26,6 +26,10 @@
     #builderWrap { border: 1px solid var(--border); border-radius: 10px; overflow: hidden; background: var(--soft); }
     #builder { height: 72vh; background: #fff; }
 
+    /* The list of forms is a list box (size="12"). formio.full.min.css gives every
+       .form-control a one-line height, which would squash it to a single row. */
+    #formsList { height: auto; }
+
     .toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
     .toolbar .spacer { flex: 1; }
     .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace; }
@@ -96,6 +100,7 @@
         <!-- Ny: inloggningsinfo + logout-knapp -->
         <div class="subtle">
           <span id="currentUserLabel"></span>
+          <a href="/admin/submissions.html" class="btn btn-sm btn-outline-primary ms-2">Formulärsvar</a>
           <button id="logoutBtn" class="btn btn-sm btn-outline-secondary ms-2">Logga ut</button>
         </div>
       </div>
@@ -185,6 +190,7 @@
   </div>
 
   <script src="/admin/vendor/formio.full.min.js"></script>
+  <script src="/admin/session-keepalive.js"></script>
   <script src="/admin/forms.js"></script>
 </body>
 </html>

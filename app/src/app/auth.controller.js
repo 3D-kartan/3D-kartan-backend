@@ -7,16 +7,20 @@
 import bcrypt from "bcrypt";
 import config from "./config.js";
 import { ValidationError, AppError } from "./errors.js";
-import { createSession, destroySession, getSession } from "./sessionStore.js";
+import { createSession, describeSession, destroySession, getSession } from "./sessionStore.js";
+import { clearSessionCookie, readSessionId, setSessionCookie } from "./sessionCookie.js";
 
 // Resolved once at module load; avoids repeated config lookups per request.
 const USER = config.adminBasicAuthUser;
 const PASS_HASH = config.adminBasicAuthPassHash;
 
+// Longest username or password accepted at login (characters).
+const MAX_CREDENTIAL_LENGTH = 256;
+
 // POST /api/auth/login
 // Validates the submitted username and bcrypt-hashed password against the
 // values configured via environment variables. On success, creates a session
-// and sets an HttpOnly 'sid' cookie. Responds 401 for any credential mismatch
+// and sets the HttpOnly session cookie (see sessionCookie.js). Responds 401 for any credential mismatch
 // using a deliberately generic message to avoid username enumeration.
 export async function loginHandler(req, res, next) {
   try {
@@ -24,6 +28,18 @@ export async function loginHandler(req, res, next) {
 
     if (!username || !password) {
       throw new ValidationError("username and password are required");
+    }
+
+    // Only text can be compared. Anything else (a number, an object) would
+    // make bcrypt throw, which would answer 500. A very long password is
+    // refused too, instead of being hashed.
+    if (
+      typeof username !== "string" ||
+      typeof password !== "string" ||
+      username.length > MAX_CREDENTIAL_LENGTH ||
+      password.length > MAX_CREDENTIAL_LENGTH
+    ) {
+      throw new ValidationError("username and password must be text of reasonable length");
     }
 
     const usernameOk = username === USER;
@@ -38,15 +54,17 @@ export async function loginHandler(req, res, next) {
       });
     }
 
+    // A login always starts a new session with a new ID. If the browser still
+    // holds an older session, that one ends here, so an old session ID can not
+    // be kept (or planted) and then carried over into the logged-in session.
+    const previousSid = readSessionId(req);
+    if (previousSid) {
+      destroySession(previousSid);
+    }
+
     const session = createSession(username);
 
-    // Set an HttpOnly session cookie. No maxAge means it is a session cookie
-    // and will be cleared when the browser is closed.
-    res.cookie("sid", session.id, {
-      httpOnly: true,
-      secure: config.nodeEnv === "production",
-      sameSite: "strict"
-    });
+    setSessionCookie(res, session.id);
 
     res.status(200).json({ ok: true });
   } catch (error) {
@@ -55,17 +73,17 @@ export async function loginHandler(req, res, next) {
 }
 
 // POST /api/auth/logout
-// Destroys the server-side session (if one exists) and clears the 'sid' cookie.
+// Destroys the server-side session (if one exists) and clears the session cookie.
 // Always responds 200 regardless of whether a valid session was present.
 export async function logoutHandler(req, res, next) {
   try {
-    const sid = req.cookies?.sid;
+    const sid = readSessionId(req);
 
     if (sid) {
       destroySession(sid);
     }
 
-    res.clearCookie("sid");
+    clearSessionCookie(res);
     res.status(200).json({ ok: true });
   } catch (error) {
     next(error);
@@ -78,21 +96,24 @@ export async function logoutHandler(req, res, next) {
 // Responds 401 if no cookie is present or the session has expired.
 export async function meHandler(req, res, next) {
   try {
-    const sid = req.cookies?.sid;
+    const sid = readSessionId(req);
     if (!sid) {
       return res.status(401).json({ error: { code: "UNAUTHORIZED", message: "Not logged in" } });
     }
 
     const session = getSession(sid);
     if (!session) {
-      res.clearCookie("sid");
+      clearSessionCookie(res);
       return res.status(401).json({ error: { code: "SESSION_EXPIRED", message: "Session expired" } });
     }
 
     res.status(200).json({
       user: {
         username: session.username
-      }
+      },
+      // Lets the admin pages keep the session alive while somebody works, and
+      // warn before the maximum age ends it.
+      session: describeSession(session)
     });
   } catch (error) {
     next(error);

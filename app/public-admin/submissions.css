@@ -1,0 +1,63 @@
+/* Styles of submissions.html. Kept in a file so the page can run without inline styles. */
+:root {
+  --panel-bg: #ffffff;
+  --muted: #6b7280;
+  --border: #e5e7eb;
+  --soft: #f8fafc;
+}
+body { background: #f3f4f6; }
+.app { padding: 16px; max-width: 1200px; margin: 0 auto; }
+.card { border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+.card-header { background: var(--panel-bg); border-bottom: 1px solid var(--border); }
+.card-body { background: var(--panel-bg); }
+.subtle { color: var(--muted); font-size: 0.9rem; }
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace; }
+
+.toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.toolbar .spacer { flex: 1; }
+
+.statusBox {
+  background: #0b1220;
+  color: #d1d5db;
+  padding: 12px;
+  border-radius: 10px;
+  max-height: 220px;
+  overflow: auto;
+  border: 1px solid #111827;
+}
+
+.toastHost { position: fixed; right: 16px; top: 16px; z-index: 10000; display: flex; flex-direction: column; gap: 8px; }
+.toast {
+  min-width: 260px;
+  max-width: 520px;
+  background: #111827;
+  color: #fff;
+  border: 1px solid #1f2937;
+  border-radius: 10px;
+  padding: 10px 12px;
+  box-shadow: 0 10px 30px rgba(0,0,0,0.25);
+}
+.toast .title { font-weight: 700; margin-bottom: 2px; }
+.toast .msg { color: #d1d5db; font-size: 13px; }
+.toast.success { border-color: rgba(16,185,129,0.7); }
+.toast.error { border-color: rgba(239,68,68,0.7); }
+
+.overlay {
+  position: absolute;
+  inset: 0;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255,255,255,0.65);
+  backdrop-filter: blur(2px);
+  z-index: 50;
+}
+.overlay.show { display: flex; }
+
+/* Widths that used to be style="..." attributes. */
+.w-forms-list { min-width: 420px; }
+.w-search { min-width: 260px; }
+.col-id { width: 220px; }
+.col-date { width: 180px; }
+.col-coords { width: 190px; }
+.pre-wrap { white-space: pre-wrap; }

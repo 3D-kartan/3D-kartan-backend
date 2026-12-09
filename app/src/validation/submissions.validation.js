@@ -1,6 +1,7 @@
 // src/validation/submissions.validation.js
 import { ValidationError } from "../app/errors.js";
 import { assertUuid } from "../utils/ids.js";
+import { normalizeLocation } from "../utils/geo.js";
 
 function clone(value) {
   if (typeof globalThis.structuredClone === "function") {
@@ -72,7 +73,33 @@ function normalizeOptionalString(value, fieldName, { max = 200 } = {}) {
   return assertTrimmedString(value, fieldName, { max });
 }
 
-function normalizeLocation(value) {
+// The only client metadata that is kept, and the longest text allowed for each.
+const CLIENT_META_FIELDS = Object.freeze({
+  userAgent: 500,
+  language: 35,
+  source: 64
+});
+
+function normalizeClientMeta(value) {
+  if (value === undefined || value === null) {
+    return null;
+  }
+
+  const meta = assertPlainObject(value, "clientMeta");
+  const kept = {};
+
+  for (const [name, maxLength] of Object.entries(CLIENT_META_FIELDS)) {
+    const text = meta[name];
+
+    if (typeof text === "string" && text !== "") {
+      kept[name] = text.slice(0, maxLength);
+    }
+  }
+
+  return kept;
+}
+
+function normalizeSubmissionLocation(value) {
   // location is optional – missing or null means "no location".
   if (value === undefined || value === null) {
     return null;
@@ -84,26 +111,9 @@ function normalizeLocation(value) {
   // Only lon/lat are allowed inside location.
   assertNoUnknownKeys(location, new Set(["lon", "lat"]), "location");
 
-  // Coerce lon/lat to Numbers (allows strings like "18.06").
-  const lon = Number(location.lon);
-  const lat = Number(location.lat);
-
-  // Both must be finite numbers (no NaN, Infinity, etc.).
-  if (!Number.isFinite(lon) || !Number.isFinite(lat)) {
-    throw new ValidationError("location.lon and location.lat must be finite numbers");
-  }
-
-  // Basic geographic bounds for longitude and latitude (WGS84).
-  if (lon < -180 || lon > 180) {
-    throw new ValidationError("location.lon must be between -180 and 180");
-  }
-
-  if (lat < -90 || lat > 90) {
-    throw new ValidationError("location.lat must be between -90 and 90");
-  }
-
-  // Return a normalized object with numeric lon/lat.
-  return { lon, lat };
+  // The number and range checks live in one place, shared with the storage
+  // layer, so the two can not drift apart.
+  return normalizeLocation(location);
 }
 
 export function validateSubmissionIdParam(value, fieldName = "submissionId") {
@@ -135,14 +145,12 @@ export function validateCreateSubmissionBody(body) {
     featureId: normalizeOptionalString(payload.featureId, "featureId", { max: 200 }),
     layerId: normalizeOptionalString(payload.layerId, "layerId", { max: 200 }),
 
-    // Optional client metadata (e.g. user agent, extra context). Must be an object
-    // if provided, and is deep‑cloned to avoid mutations.
-    clientMeta:
-      payload.clientMeta === undefined || payload.clientMeta === null
-        ? null
-        : clone(assertPlainObject(payload.clientMeta, "clientMeta")),
+    // Optional client metadata. Only the fields the map sends are kept, as
+    // short text; anything else is dropped, so it can not be used to store
+    // arbitrary data next to the submission.
+    clientMeta: normalizeClientMeta(payload.clientMeta),
 
     // Optional geographic location attached to the submission.
-    location: normalizeLocation(payload.location)
+    location: normalizeSubmissionLocation(payload.location)
   };
 }

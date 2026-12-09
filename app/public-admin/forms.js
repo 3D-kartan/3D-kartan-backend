@@ -2,6 +2,10 @@
 // Admin form builder page logic.
 // Depends on: formio.full.min.js (sets window.Formio), bootstrap.min.css.
 
+// The date picker and the time zone data come from this site (copied into
+// vendor/formio-libs by scripts/copy-vendor.js), not from cdn.form.io.
+Formio.cdn.setBaseUrl(`${window.location.origin}/admin/vendor/formio-libs`);
+
 // Cached DOM references.
 const statusEl = document.getElementById("status");
 const nameEl = document.getElementById("name");
@@ -63,21 +67,46 @@ async function onIdleTimeout() {
   window.addEventListener(eventName, resetIdleTimer, { passive: true });
 });
 
-// Tab close – attempt a best-effort logout via sendBeacon so the session
-// is cleaned up server-side even when the tab is closed abruptly.
+// Leaving the page with unsaved changes asks for confirmation. The session is
+// not ended here: this event also fires on a reload, when moving to another
+// admin page and when the user decides to stay. The session ends by logout,
+// by the idle limit, or by the maximum age (see session-keepalive.js).
 window.addEventListener("beforeunload", (e) => {
   if (isDirty) {
     // Warn the user about unsaved changes before leaving.
     e.preventDefault();
     e.returnValue = "";
   }
+});
 
-  try {
-    const data = JSON.stringify({ reason: "tab_closed" });
-    navigator.sendBeacon(`${AUTH_BASE}/logout`, data);
-  } catch (_) {
-    // ignore
+// The session is over (ended by the server, or too old). With unsaved work the
+// page is left as it is, so nothing is lost: logging in again in another tab
+// renews the cookie for this tab too, and the work can then be saved.
+function onSessionEnded() {
+  if (!isDirty) {
+    window.location.href = `${LOGIN_PAGE}?next=/admin/forms.html`;
+    return;
   }
+
+  toast(
+    "Sessionen har gått ut",
+    `Dina ändringar finns kvar här. Logga in igen i en ny flik (${LOGIN_PAGE}) och spara sedan i den här fliken.`,
+    "error",
+    60000
+  );
+}
+
+// Keeps the session alive while somebody works on the page.
+startSessionKeepAlive({
+  url: `${AUTH_BASE}/me`,
+  onEnded: onSessionEnded,
+  onEndingSoon: (endsAt) =>
+    toast(
+      "Sessionen tar slut snart",
+      `Du loggas ut kl ${endsAt.toLocaleTimeString("sv-SE", { hour: "2-digit", minute: "2-digit" })}. Spara ditt arbete.`,
+      "error",
+      20000
+    )
 });
 
 // Shows or hides the loading overlay and disables all toolbar buttons.
@@ -99,7 +128,17 @@ function setStatus(obj) {
 function toast(title, msg, type="success", timeout=3500) {
   const el = document.createElement("div");
   el.className = `toast ${type}`;
-  el.innerHTML = `<div class="title">${title}</div><div class="msg">${msg}</div>`;
+
+  // Text only: the message can contain text from a server response.
+  const titleEl = document.createElement("div");
+  titleEl.className = "title";
+  titleEl.textContent = title;
+
+  const msgEl = document.createElement("div");
+  msgEl.className = "msg";
+  msgEl.textContent = msg;
+
+  el.append(titleEl, msgEl);
   toastHost.appendChild(el);
   setTimeout(() => el.remove(), timeout);
 }
@@ -154,7 +193,7 @@ async function apiJson(url, options = {}) {
   const json = await res.json().catch(() => ({}));
 
   if (res.status === 401) {
-    window.location.href = `${LOGIN_PAGE}?next=/admin/forms.html`;
+    onSessionEnded();
     throw new Error("Unauthorized");
   }
 

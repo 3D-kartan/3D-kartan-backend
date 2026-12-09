@@ -6,6 +6,8 @@ import { Router } from "express";
 import storage from "../storage/index.js";
 import { NotFoundError } from "../app/errors.js";
 import {
+  assertNoFormExternalAccess,
+  assertNoFormScripts,
   validateCreateDraftVersionBody,
   validateCreateFormBody,
   validateFormIdParam,
@@ -112,6 +114,17 @@ export default function createAdminFormsRouter() {
     "/forms/:formId/publish",
     asyncHandler(async (req, res) => {
       const formId = validateFormIdParam(req.params.formId);
+
+      // A draft saved before scripts were refused is checked here too, so it
+      // can not be published with script in it.
+      const current = await storage.getFormById(formId, { includeVersions: true });
+      const currentVersion = current?.versions?.find(
+        (item) => item.version === current.currentVersion
+      );
+      if (currentVersion) {
+        assertNoFormScripts(currentVersion.schema);
+        assertNoFormExternalAccess(currentVersion.schema);
+      }
 
       const result = await storage.publishForm(formId);
 

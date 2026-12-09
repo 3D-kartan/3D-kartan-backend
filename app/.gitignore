@@ -12,3 +12,7 @@ data/
 
 # Logs if it exists
 *.log
+logs/
+
+# Testfolder for local dev
+test/

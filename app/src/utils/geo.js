@@ -18,9 +18,10 @@ export function normalizeLocation(input, { allowNull = true } = {}) {
     throw new ValidationError("location must be an object");
   }
 
-  // Coerce lon/lat to numbers so string inputs like "18.06" also work.
-  const lon = Number(input.lon);
-  const lat = Number(input.lat);
+  // Only real JSON numbers are accepted. Number() would turn "", null, [] and
+  // true into 0 or 1 and store them as a valid point.
+  const lon = input.lon;
+  const lat = input.lat;
 
   // Both lon and lat must be finite numeric values.
   if (!isFiniteNumber(lon) || !isFiniteNumber(lat)) {

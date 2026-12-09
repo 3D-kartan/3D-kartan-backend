@@ -1,7 +1,10 @@
 // src/validation/forms.validation.js
 import { ValidationError } from "../app/errors.js";
+import config from "../app/config.js";
 import { assertUuid } from "../utils/ids.js";
 import { FORM_STATUSES } from "../storage/storage.types.js";
+import { describeFormScripts, findFormScripts } from "./formScripts.js";
+import { describeFormExternalAccess, findFormExternalAccess } from "./formExternalAccess.js";
 
 function clone(value) {
   // Prefer the native structuredClone when available for deep cloning.
@@ -63,7 +66,47 @@ function assertTrimmedString(value, fieldName, { max = 200 } = {}) {
 function assertSchemaObject(schema) {
   // Ensure the schema is a plain object and return a deep-cloned copy
   // so we cannot accidentally mutate the original reference later.
-  return clone(assertPlainObject(schema, "schema"));
+  const copy = clone(assertPlainObject(schema, "schema"));
+
+  assertNoFormScripts(copy);
+  assertNoFormExternalAccess(copy);
+
+  return copy;
+}
+
+/**
+ * Refuses a schema that sends data to, or loads code from, an address outside
+ * this site (see validation/formExternalAccess.js), unless
+ * ALLOW_FORM_EXTERNAL_ACCESS=true.
+ *
+ * @param {object} schema
+ * @throws {ValidationError}
+ */
+export function assertNoFormExternalAccess(schema) {
+  if (config.allowFormExternalAccess) return;
+
+  const findings = findFormExternalAccess(schema);
+
+  if (findings.length > 0) {
+    throw new ValidationError(describeFormExternalAccess(findings), { external: findings });
+  }
+}
+
+/**
+ * Refuses a schema that contains script (see validation/formScripts.js),
+ * unless ALLOW_FORM_SCRIPTS=true.
+ *
+ * @param {object} schema
+ * @throws {ValidationError}
+ */
+export function assertNoFormScripts(schema) {
+  if (config.allowFormScripts) return;
+
+  const findings = findFormScripts(schema);
+
+  if (findings.length > 0) {
+    throw new ValidationError(describeFormScripts(findings), { scripts: findings });
+  }
 }
 
 function getSingleQueryValue(value, fieldName) {

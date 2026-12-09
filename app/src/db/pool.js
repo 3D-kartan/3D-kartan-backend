@@ -12,6 +12,11 @@ const { Pool } = pg;
 // Singleton Pool instance; null until the first call to getPool().
 let pool = null;
 
+// A second pool, only for the address search. It has its own small number of
+// connections and a short statement timeout, so a flood of searches can not
+// use up the connections that forms and submissions need.
+let addressPool = null;
+
 // Converts the PGSSLMODE-style config string to the ssl option accepted by pg.
 // 'disable'   – no SSL
 // 'require'   – SSL with full certificate verification
@@ -29,20 +34,12 @@ function getSslConfig() {
   }
 }
 
-// Returns the shared Pool instance, creating it on the first call.
-// Throws StorageError if DATABASE_URL is not configured.
-// The pool attaches an error listener that logs idle-client errors without
-// crashing the process (errors outside a request chain cannot be thrown).
-export function getPool() {
-  if (pool) {
-    return pool;
-  }
-
+function createPool(overrides) {
   if (!config.databaseUrl) {
     throw new StorageError("DATABASE_URL is not configured");
   }
 
-  pool = new Pool({
+  const created = new Pool({
     connectionString: config.databaseUrl,
     max: config.pgPoolMax,
     idleTimeoutMillis: config.pgIdleTimeoutMs,
@@ -50,17 +47,43 @@ export function getPool() {
     statement_timeout: config.pgStatementTimeoutMs,
     query_timeout: config.pgQueryTimeoutMs,
     ssl: getSslConfig(),
-    application_name: "forms-service"
+    application_name: "forms-service",
+    ...overrides
   });
 
-  pool.on("error", (error) => {
+  created.on("error", (error) => {
     // Log unexpected errors on idle pool clients centrally.
     // We intentionally do not throw here because this event fires outside
     // the normal request chain and would crash the process.
     console.error("[pg-pool-error]", error);
   });
 
+  return created;
+}
+
+// Returns the shared Pool instance, creating it on the first call.
+// Throws StorageError if DATABASE_URL is not configured.
+export function getPool() {
+  if (!pool) {
+    pool = createPool({});
+  }
+
   return pool;
+}
+
+// Returns the pool used by the address search (see addressPool above).
+export function getAddressPool() {
+  if (!addressPool) {
+    addressPool = createPool({
+      max: config.addressPoolMax,
+      statement_timeout: config.addressStatementTimeoutMs,
+      // The client gives up a little after the server has, never before.
+      query_timeout: config.addressStatementTimeoutMs + 1000,
+      application_name: "forms-service-addresses"
+    });
+  }
+
+  return addressPool;
 }
 
 // Borrows a client from the pool, runs a simple SELECT 1, and releases it.
@@ -102,11 +125,12 @@ export async function withTransaction(work) {
   }
 }
 
-// Drains and closes the connection pool. Called during graceful server shutdown.
-// Clears the singleton so a new pool can be created if the process continues.
+// Drains and closes the connection pools. Called during graceful server shutdown.
+// Clears the singletons so new pools can be created if the process continues.
 export async function closeDb() {
-  if (!pool) return;
-  const currentPool = pool;
+  const pools = [pool, addressPool].filter(Boolean);
   pool = null;
-  await currentPool.end();
+  addressPool = null;
+
+  await Promise.all(pools.map((current) => current.end()));
 }

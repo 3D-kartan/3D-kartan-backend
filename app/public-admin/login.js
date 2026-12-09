@@ -19,7 +19,17 @@ const subsToggle = document.getElementById("subsToggle");
 function toast(title, msg, type="success", timeout=3500) {
   const el = document.createElement("div");
   el.className = `toast ${type}`;
-  el.innerHTML = `<div class="title">${title}</div><div class="msg">${msg}</div>`;
+
+  // Text only: the message can contain text from a server response.
+  const titleEl = document.createElement("div");
+  titleEl.className = "title";
+  titleEl.textContent = title;
+
+  const msgEl = document.createElement("div");
+  msgEl.className = "msg";
+  msgEl.textContent = msg;
+
+  el.append(titleEl, msgEl);
   toastHost.appendChild(el);
   setTimeout(() => el.remove(), timeout);
 }
